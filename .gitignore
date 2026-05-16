@@ -1,0 +1,15 @@
+# Models and data (too large)
+model/
+data/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Checkpoints and training outputs
+*_distilled/
+nan_debug_*.pt
+repro_*.pt
+
+# Temp files
+*.aux *.log *.out *.pdf *.synctex.gz

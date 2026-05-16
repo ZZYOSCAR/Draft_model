@@ -1,0 +1,65 @@
+Explain prompt design with practical intuition.
+Describe the difference between an interpreter and a compiler.
+Write a brief summary of software testing for a beginner.
+Explain scientific experiments without formulas.
+Explain teacher-student distillation without formulas.
+Explain distributed training for a beginner.
+Explain draft models with practical intuition.
+Explain attention layers with one paragraph.
+Describe the main challenge of scientific experiments in simple terms.
+Write a brief summary of transformers in simple terms.
+Explain teacher-student distillation in simple terms.
+Explain token prediction without formulas.
+Describe the main challenge of prompt design in simple terms.
+Describe the main challenge of software testing for a beginner.
+Write a brief summary of language modeling in simple terms.
+Write a brief summary of attention layers with one paragraph.
+What is a deadlock?
+Write a brief summary of prompt design for a beginner.
+Explain teacher-student distillation using concise language.
+Explain the producer-consumer problem simply.
+What is parallel computing?
+Write a brief summary of token prediction with one paragraph.
+Explain attention layers with practical intuition.
+Write a brief summary of attention layers with practical intuition.
+What is a linked list?
+What is a checkpoint in model training?
+Write a brief summary of distributed training with practical intuition.
+Describe the purpose of unit testing.
+What is CPU scheduling?
+Describe the main challenge of attention layers for a beginner.
+Explain attention layers using concise language.
+Why can lower precision speed up training or inference?
+Describe what a black hole is.
+Describe the main challenge of token prediction using concise language.
+Explain attention layers without formulas.
+Describe the main challenge of attention layers in simple terms.
+Describe the main challenge of token prediction for a beginner.
+Explain why the sky appears blue.
+Describe the main challenge of scientific experiments for a beginner.
+Describe the main challenge of scientific experiments without formulas.
+Describe the purpose of positional encoding.
+Write a brief summary of teacher-student distillation without formulas.
+Explain prompt design using concise language.
+Write a brief summary of draft models in simple terms.
+Write a brief summary of software testing with practical intuition.
+What problem does Git solve?
+Describe the relationship between logits and token probabilities.
+Write a brief summary of token prediction in simple terms.
+Explain teacher-student distillation with one paragraph.
+What is the purpose of a database index?
+Explain attention layers with a short example.
+Write a brief summary of teacher-student distillation using concise language.
+Describe the main challenge of transformers without formulas.
+Write a brief summary of attention layers for a beginner.
+What does recall mean in classification?
+Write a short note about cloud computing.
+Explain the purpose of a learning rate.
+Describe the main challenge of prompt design with one paragraph.
+Explain what an embedding vector is.
+Describe the main challenge of prompt design using concise language.
+Write a brief summary of prompt design with practical intuition.
+Explain GPU utilization without formulas.
+Write a brief summary of transformers for a beginner.
+Why can expert imbalance be a problem in MoE models?
+Explain why debugging is important.

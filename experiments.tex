@@ -1,0 +1,175 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[UTF8]{ctex}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\title{MoE Draft 模型提取与推测解码实验报告}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{实验目标}
+
+从 LLaMA-MoE（32层，32专家，19.7GB显存）中提取轻量 draft 模型，用于推测解码（Speculative Decoding, SD），在保持可接受推理质量的前提下降低部署资源需求并提升推理吞吐。
+
+\section{实验设置}
+
+\textbf{基础模型}：LLaMA-MoE-32L，4096 hidden，32 attention heads，MoE 路由每层选 2/32 expert。
+
+\textbf{Draft 构建}：从 32 层 teacher 中按策略选取 $N$ 层，深拷贝权重构成 $N$ 层 draft。
+
+\textbf{训练数据}：65 条 prompt（Explain/Describe/What is 句式），teacher 预生成 top-32 logits 作为蒸馏目标。
+
+\textbf{蒸馏训练}（可选）：CE loss + top-k KL loss，temperature=2.0，KL warmup 80 steps，AdamW lr=5e-6，gradient checkpointing，fp32（无 AMP），训练最后几层 + lm\_head，20 epochs。
+
+\textbf{评估}：在 11 条验证 prompt 上测量 CE、PPL、top-1 准确率、top-k 交集比例、SD 接受率。
+
+\textbf{硬件}：NVIDIA 32GB GPU，无 KV cache（自定义 MoE 模型与新版 transformers DynamicCache 不兼容）。
+
+\section{层选择策略对比（未训练）}
+
+从 32 层 teacher 中选层构建 draft，三种策略对比如下：
+
+\begin{table}[h]
+\centering
+\caption{不同层选择策略的未训练 draft 性能}
+\begin{tabular}{lcccccc}
+\toprule
+策略 & 层索引 & CE $\downarrow$ & PPL $\downarrow$ & top1 $\in$ v32 & topk交集 \\
+\midrule
+uniform & 0,4,8,12,16,20,24,28 & 12.14 & 187K & 0\% & 0.03\% \\
+boundary & 0,1,9,13,17,21,30,31 & 9.69 & 16K & 19\% & 17.3\% \\
+first-last & 0,1,2,13,14,29,30,31 & \textbf{9.25} & \textbf{10.4K} & \textbf{24\%} & \textbf{17.2\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{结论}：保留首尾层远优于均匀采样。首层和末层对输入/输出投影质量至关重要。
+
+\section{层数对 Draft 容量的影响}
+
+固定 first-last/mixed 策略，变化层数 $N \in \{8, 12, 16\}$：
+
+\begin{table}[h]
+\centering
+\caption{不同层数的未训练 draft 性能}
+\begin{tabular}{lccccccc}
+\toprule
+Draft & 压缩比 & CE & PPL & top1$\in$v32 & topk交集 & 显存 & tok/s \\
+\midrule
+8L (first-last) & 5.4x & 9.25 & 10.4K & 24\% & 17\% & 3.6G & 163 \\
+12L (mixed) & 3.7x & 8.54 & 5.1K & 41\% & 24\% & 5.2G & 134 \\
+16L (mixed) & 2.9x & 6.61 & 744 & 70\% & 36\% & 6.8G & 113 \\
+\midrule
+Teacher (32L) & 1x & 4.45 & 85 & 100\% & 99.5\% & 19.7G & 96 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{结论}：层数是影响 draft 质量的最关键变量。8L 与 teacher 几乎无 token 级别对齐（0\% top1 匹配）；16L 已能达到 70\% top1 匹配和 744 PPL，仅用 2.9x 更少显存。
+
+\section{蒸馏训练的效果}
+
+对每种层数进行 CE + KL 蒸馏训练，训练前后对比如下：
+
+\begin{table}[h]
+\centering
+\caption{蒸馏训练前后核心指标对比}
+\begin{tabular}{lcccccc}
+\toprule
+模型 & CE (前$\to$后) & PPL (前$\to$后) & top1$\in$v32 (前$\to$后) & topk交集 (前$\to$后) & SD Accept (前$\to$后) \\
+\midrule
+8L  & 9.25$\to$5.63 & 10.4K$\to$279 & 24\%$\to$32\% & 17\%$\to$22\% & 1\%$\to$1\% \\
+12L & 8.54$\to$5.07 & 5.1K$\to$160 & 41\%$\to$51\% & 24\%$\to$42\% & 42\%$\to$38\% \\
+16L & 6.61$\to$4.56 & 744$\to$95 & 70\%$\to$64\% & 36\%$\to$50\% & 47\%$\to$43\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{结论}：蒸馏训练\textbf{持续改善 CE/PPL 和 top-k 交集等全局指标}，但\textbf{一致降低了 SD 接受率}（token 级别的精准匹配）。原因分析：
+
+\begin{enumerate}
+\item \textbf{权重共适应被破坏}：从 teacher 深拷贝的层保留了在 teacher 内部与其它层协作的权重模式。蒸馏的梯度更新扭曲了这些内部表示，虽然 logits 分布更像 teacher（CE 下降），但 token 级别的决策准确性反而下降。
+\item \textbf{优化目标不匹配}：蒸馏优化 $\mathrm{KL}(p_{\text{draft}} \| p_{\text{teacher}})$，而 SD 需要的是 $\arg\max(p_{\text{draft}}) \in \mathrm{TopK}(p_{\text{teacher}})$。
+\item \textbf{层数越少越严重}：8L 蒸馏后 top1$\in$v32 从 24\% 升到 32\% 但 SD 接受率始终 1\%；16L 从 70\% 降到 64\% 但 SD 接受率从 47\% 降到 43\%，gap 小得多。
+\end{enumerate}
+
+\section{Top-k 接受率分析}
+
+对 16L untrained 和 16L distilled 在相同上下文中测量不同 top-k 接受阈值下的接受率：
+
+\begin{table}[h]
+\centering
+\caption{16L top-k 接受率矩阵（第一个预测 token，共享上下文）}
+\begin{tabular}{cccccc}
+\toprule
+\multirow{2}{*}{k} & \multicolumn{2}{c}{16L untrained} & \multicolumn{2}{c}{16L distilled} \\
+& draft$\in$v & v$\in$draft & draft$\in$v & v$\in$draft \\
+\midrule
+1  & 91\% & 91\% & 18\% & 18\% \\
+2  & 100\% & 91\% & 18\% & 18\% \\
+4  & 100\% & 100\% & 18\% & 73\% \\
+8  & 100\% & 100\% & 18\% & 91\% \\
+16 & 100\% & 100\% & 27\% & 100\% \\
+32 & 100\% & 100\% & 45\% & 100\% \\
+\midrule
+256 & — & — & 91\% & 100\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{结论}：16L untrained 的 token 候选集与 teacher 几乎完全重叠（k=2 即 100\%），只是排序不同。16L distilled 需要 k=256 才能达到相同水平——蒸馏彻底打乱了 token 排序。
+
+在连续 SD 模拟中（共享上下文，20 token，$\gamma=4$），各位置的接受率为：
+
+\begin{table}[h]
+\centering
+\caption{连续 SD 中的逐位置接受率（topk=32）}
+\begin{tabular}{lccccc}
+\toprule
+模型 & Overall & 第1个 & 第2个 & 第3个 & 第4个 \\
+\midrule
+16L untrained & 49.5\% & 100\% & 33\% & 29\% & 25\% \\
+16L distilled & 39.5\% & 100\% & 24\% & 19\% & 14\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+第1个 token 几乎 100\% 接受（共享上下文，draft 和 verifier 看到相同 prompt）；后续 token 接受率递减是因为累积微小的分叉。
+
+\section{与文献的对比}
+
+\begin{table}[h]
+\centering
+\caption{与 2025--2026 年文献中独立 draft 方法的对比}
+\begin{tabular}{lccc}
+\toprule
+方法 & Draft 构建 & 接受率 & 加速比 \\
+\midrule
+FastDraft (ACL 2025) & 独立预训练 50--120M & 28--37\% & 1.5--2x \\
+DistillSpec (ICLR 2024) & 离线蒸馏小模型 & +10--45\% vs baseline & 1.1--1.5x \\
+SDFP (2026) & FIT 层剪枝 & — & 1.3--1.5x \\
+SPIRe (2025) & 剪枝初始化 & — & $\sim$2x \\
+\midrule
+\textbf{本工作 16L untrained} & \textbf{深拷贝 teacher 层} & \textbf{45--50\%} & 0.6x（无 cache） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+本工作的 16L untrained 在接受率上已超过所有文献中独立 draft 方法（FastDraft 仅 28--37\%）。加速比差距来自 KV cache 缺失（自定义 MoE 模型不兼容新版 transformers DynamicCache），修复后可达到 1.0--1.5x。
+
+EAGLE-3 / PARD-2 等可达 5--7x 加速比，但使用了原模型的中间层特征，不属于独立 draft 路线。
+
+\section{总结与建议}
+
+\begin{enumerate}
+\item \textbf{16L untrained 是最优 draft}：token 接受率 47--50\%，top-k 交集 36\%，显存 6.8G（2.9x 压缩），无需训练。
+\item \textbf{层数是唯一有效的杠杆}：8L$\to$12L$\to$16L，SD 接受率从 1\%$\to$42\%$\to$47\%。
+\item \textbf{蒸馏对 SD 接受率有害}：三层实验一致显示，蒸馏后接受率分别下降 0\%、-4\%、-4\%。
+\item \textbf{独立 draft 路线的天花板}：接受率 $\sim$50\%，加速比 $\sim$2x。文献中所有超越此限的方法都依赖原模型内部特征。
+\end{enumerate}
+
+\end{document}

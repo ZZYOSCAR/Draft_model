@@ -1,0 +1,11 @@
+Explain the main idea of speculative decoding in one paragraph.
+Describe why MoE models need routers.
+What is the purpose of teacher-student distillation?
+Explain why validation loss is useful.
+Describe the difference between acceptance rate and generation quality.
+What does a draft model do during speculative decoding?
+Explain why pruning layers may change hidden states.
+Write a short note about the trade-off between speed and accuracy.
+Explain why train and validation splits should be different.
+Describe how a tokenizer affects language modeling.
+What problem does gradient descent solve?
